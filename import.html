@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>上传最高分到局域网排行榜</title>
+<style>
+  body{margin:0;background:#06162c;color:#dff4ff;font:16px/1.6 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;padding:22px}
+  h1{font-size:20px;color:#ffce38;margin:0 0 10px}
+  .card{background:#0d2647;border:1px solid #2b5f86;border-radius:12px;padding:14px 16px;margin:12px 0}
+  b{color:#44ddff}
+  .big{font-size:26px;color:#ffce38;font-weight:800}
+  a.btn,button{display:inline-block;margin-top:12px;padding:10px 18px;border-radius:10px;border:1px solid #44ddff;background:#0e3a5c;color:#bff0ff;font-size:16px;text-decoration:none;cursor:pointer}
+  .muted{color:#8fc7e8;font-size:13px}
+  .ok{color:#7dffb0}.err{color:#ff8a7a}
+</style>
+</head>
+<body>
+<h1>上传最高分到局域网排行榜</h1>
+<div id="out" class="card">读取本机进度中…</div>
+<script>
+(function () {
+  function b64u(obj) {
+    var s = JSON.stringify(obj);
+    return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function unb64u(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    return decodeURIComponent(escape(atob(s)));
+  }
+  var out = document.getElementById("out");
+  var params = new URLSearchParams(location.search);
+
+  var payload = null;
+  if (params.get("d")) {
+    try { payload = JSON.parse(unb64u(params.get("d"))); } catch (e) {}
+  }
+  if (!payload) {
+    var profile = null, ranking = null;
+    try { profile = JSON.parse(localStorage.getItem("gatefront.endless.3") || "null"); } catch (e) {}
+    try { ranking = JSON.parse(localStorage.getItem("gatefront.ranking.1") || "null"); } catch (e) {}
+    profile = profile || {}; ranking = ranking || {};
+    var saves = Array.isArray(profile.saves) ? profile.saves : [];
+    var best = null;
+    saves.forEach(function (s) {
+      if (s && Number(s.score) > (best ? Number(best.score) : 0)) best = s;
+    });
+    payload = {
+      ranking: { token: ranking.token || "", nickname: ranking.nickname || "", best: Number(ranking.best) || 0 },
+      profile: {
+        saves: best ? [{ score: Number(best.score) || 0, distance: Number(best.distance) || 0, round: Number(best.round) || 1 }] : []
+      }
+    };
+  }
+
+  var p = payload.ranking || {};
+  var bs = (payload.profile && payload.profile.saves && payload.profile.saves[0]) || null;
+  var score = Math.max(Number(p.best) || 0, bs ? Number(bs.score) || 0 : 0);
+  var meters = bs ? Math.floor(Number(bs.distance) || 0) : 0;
+  var bosses = bs ? Math.max(0, (Number(bs.round) || 1) - 1) : 0;
+  var nick = (p.nickname || "").trim() || "（未取昵称）";
+
+  var html = ""
+    + '<div>本机最高分</div>'
+    + '<div class="big">' + score.toLocaleString() + '</div>'
+    + '<div>昵称：<b>' + nick + '</b>　·　行进 ' + meters.toLocaleString() + ' m　·　首领 ×' + bosses + '</div>';
+
+  if (location.hostname.endsWith("github.io") || location.protocol === "file:") {
+    // GitHub Pages 上没有接口，用整页跳转把数据带到局域网服务器（http 地址）
+    var d = b64u(payload);
+    var dq = encodeURIComponent(d);
+    var url1 = "http://127.0.0.1:8080/import.html?d=" + dq;
+    var url2 = "http://10.97.10.30:8080/import.html?d=" + dq;
+    html += '<div class="muted" style="margin-top:8px">这个地址没有排行榜后端——点下面按钮跳到局域网服务器完成入榜。</div>'
+      + '<a class="btn" href="' + url1 + '">→ 上传（本机浏览器）</a> '
+      + '<a class="btn" href="' + url2 + '">→ 上传（局域网 IP）</a>'
+      + '<div class="muted" style="margin-top:8px">若服务器端口不是 8080，把地址里的 :8080 改掉。</div>';
+    out.innerHTML = html;
+    return;
+  }
+
+  // 局域网服务器：直接 POST
+  html += '<div class="muted" style="margin-top:8px">正在上传…</div>';
+  out.innerHTML = html;
+  fetch("/api/v2/import", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload)
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j || !j.ok) throw new Error((j && j.error) || "上传失败");
+    out.innerHTML = html
+      + '<div class="ok" style="margin-top:10px">已上榜：' + j.nickname + ' · ' + Number(j.best).toLocaleString() + ' 分 · 第 ' + j.rank + ' 名</div>'
+      + '<a class="btn" href="/">回到游戏</a>';
+  }).catch(function (e) {
+    out.innerHTML = html + '<div class="err" style="margin-top:10px">上传失败：' + e.message + '</div>';
+  });
+})();
+</script>
+</body>
+</html>
